@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>美股看板</title>
+<style>
+/* 布局：顶部状态条；左侧 指数 → 宏观 → 板块 → 热门股，右侧快讯栏（窄屏时排到最下） */
+:root{
+  --bg:#f5f6f8; --panel:#ffffff; --line:#e3e6ec; --fg:#161a22; --muted:#6b7385;
+  --accent:#1f5fd6; --red:#d92f3a; --green:#0f9960; --red-bg:#fdecee; --green-bg:#e6f6ef;
+  --up:var(--green); --down:var(--red); --up-bg:var(--green-bg); --down-bg:var(--red-bg);
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
+  --num:"SF Mono",ui-monospace,Menlo,Consolas,"Roboto Mono",monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0e1116; --panel:#171b22; --line:#272d38; --fg:#e8ebf1; --muted:#8a93a6;
+  --accent:#6ea2ff; --red:#ff5a64; --green:#2fc98a; --red-bg:#3a1a1f; --green-bg:#10301f; color-scheme:dark;
+}}
+:root.cn{--up:var(--red); --down:var(--green); --up-bg:var(--red-bg); --down-bg:var(--green-bg)}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 var(--sans);-webkit-text-size-adjust:100%}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-family:var(--num);font-variant-numeric:tabular-nums}
+.up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--muted)}
+
+header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line)}
+.bar{max-width:1280px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}
+h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.02em}
+.status{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600;background:var(--bg);border:1px solid var(--line)}
+.status i{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.status.open i{background:#22b566;box-shadow:0 0 0 3px rgba(34,181,102,.25)}
+.status.ext i{background:#e0a100}
+.clock{color:var(--muted);font-size:12px}
+.grow{flex:1}
+.tool{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:3px 10px;font-size:12px}
+.err{color:var(--red);font-size:12px}
+
+main{max-width:1280px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px));display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;align-items:start}
+.col{display:flex;flex-direction:column;gap:20px;min-width:0}
+section h2{font-size:13px;font-weight:700;color:var(--muted);margin:0 0 8px;letter-spacing:.08em;display:flex;align-items:baseline;gap:8px}
+section h2 small{font-weight:400;letter-spacing:0;font-size:12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tiles.tech{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.st{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12px}
+.st dt{color:var(--muted);white-space:nowrap}
+.st dd{margin:0;text-align:right;white-space:nowrap}
+.st .rng{grid-column:1/-1;display:grid;grid-template-columns:auto 1fr auto;gap:6px;align-items:center}
+.st .rng i{height:4px;border-radius:2px;background:var(--line);position:relative;display:block}
+.st .rng i b{position:absolute;top:-3px;width:4px;height:10px;border-radius:2px;background:var(--fg);transform:translateX(-50%)}
+.fg{padding:14px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px;align-items:center}
+.fg .score{font-size:40px;font-weight:700;line-height:1}
+.fg .rate{font-size:15px;font-weight:600}
+.fg .gauge{position:relative;height:10px;border-radius:5px;background:linear-gradient(90deg,var(--red) 0 25%,color-mix(in srgb,var(--red) 45%,var(--line)) 25% 45%,var(--line) 45% 55%,color-mix(in srgb,var(--green) 45%,var(--line)) 55% 75%,var(--green) 75% 100%)}
+.fg .gauge b{position:absolute;top:-4px;width:4px;height:18px;border-radius:2px;background:var(--fg);outline:2px solid var(--panel);transform:translateX(-50%)}
+.fg .scale{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:4px}
+.fg .hist,.fg .parts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;color:var(--muted)}
+.fg .parts{gap:6px;padding-top:8px;border-top:1px solid var(--line)}
+.fg .parts span{border:1px solid var(--line);border-radius:6px;padding:2px 8px}
+.fg .fear{color:var(--red)} .fg .greed{color:var(--green)} .fg .neutral{color:var(--fg)}
+@media (max-width:520px){.fg{grid-template-columns:minmax(0,1fr)}}
+.tile{padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.tile .n{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .p{font-size:19px;font-weight:600;line-height:1.25}
+.tile .c{font-size:12px}
+.tile .h{font-size:11px;color:var(--muted);line-height:1.4;margin-top:4px}
+
+.rates{padding:12px 14px;margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.rates b{font-weight:600}
+.rates p{margin:0}
+.rates .sub{color:var(--muted);font-size:12px}
+.rates a{color:var(--accent)}
+
+.sectors{padding:6px 12px}
+.sec{display:grid;grid-template-columns:5.5em minmax(0,1fr) 4.5em;align-items:center;gap:10px;padding:5px 0}
+.sec .track{height:14px;position:relative;background:linear-gradient(var(--line),var(--line)) center/1px 100% no-repeat}
+.sec .fill{position:absolute;top:2px;bottom:2px;border-radius:2px}
+.sec .v{text-align:right;font-size:13px}
+
+.groups{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.group h3{margin:0;padding:8px 12px;font-size:13px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+.group h3 span{font-weight:400;color:var(--muted);font-size:12px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 5.5em 5em;gap:8px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row:hover{background:var(--bg)}
+.row .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .tk{color:var(--muted);font-size:11px;margin-left:6px;font-family:var(--num)}
+.row .pr{text-align:right}
+.chip{justify-self:end;min-width:4.6em;text-align:center;padding:1px 6px;border-radius:4px;font-size:12.5px;font-weight:600}
+.chip.up{background:var(--up-bg)} .chip.down{background:var(--down-bg)} .chip.flat{background:var(--bg)}
+
+.ct-tools{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+.ct-tools .seg{display:flex;gap:2px}
+.ct-tools button{border:0;background:none;padding:3px 10px;border-radius:6px;color:var(--muted)}
+.ct-tools button[aria-pressed=true]{background:var(--bg);color:var(--fg);font-weight:600}
+.ct-tools label{font-size:12px;color:var(--muted);display:flex;gap:4px;align-items:center}
+.ct-tools .src{margin-left:auto;font-size:12px;color:var(--muted)}
+.ct-scroll{overflow-x:auto}
+.ct{width:100%;border-collapse:collapse;font-size:13px;min-width:640px}
+.ct th{text-align:left;font-weight:500;color:var(--muted);font-size:12px;padding:6px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ct td{white-space:nowrap;padding:7px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.ct tr:last-child td{border-bottom:0}
+.ct tbody tr:hover{background:var(--bg)}
+.ct .who small,.ct .ast small{display:block;color:var(--muted);font-size:11px}
+.ct .ast small{max-width:22em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ct .late{color:var(--red)}
+.ct a{color:var(--accent)}
+.ct-more{display:block;width:100%;border:0;border-top:1px solid var(--line);background:none;padding:8px;color:var(--accent)}
+.news{position:sticky;top:60px;max-height:calc(100vh - 76px);display:flex;flex-direction:column}
+.tabs{display:flex;gap:4px;padding:8px;border-bottom:1px solid var(--line);align-items:center;flex-wrap:wrap}
+.tabs button{border:0;background:none;padding:4px 10px;border-radius:6px;color:var(--muted)}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--fg);font-weight:600}
+.tabs label{margin-left:auto;font-size:12px;color:var(--muted);display:flex;gap:4px;align-items:center}
+.feed{overflow-y:auto;padding:4px 12px}
+.item{display:block;padding:9px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:0}
+.item time{font-family:var(--num);font-size:11px;color:var(--muted);margin-right:6px}
+.item .tag{font-size:11px;color:var(--red);border:1px solid currentColor;border-radius:3px;padding:0 4px;margin-right:6px}
+.item b{font-weight:600}
+.item p{margin:2px 0 0;color:var(--muted);font-size:13px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.item.hot p{color:var(--fg)}
+.empty{padding:24px 0;text-align:center;color:var(--muted)}
+footer{max-width:1280px;margin:0 auto;padding:0 16px 30px;color:var(--muted);font-size:12px}
+@keyframes flash{from{background:color-mix(in srgb,var(--accent) 18%,transparent)}to{background:transparent}}
+.flash{animation:flash .8s ease-out}
+@media (prefers-reduced-motion:reduce){.flash{animation:none}}
+@media (max-width:900px){
+  main{grid-template-columns:minmax(0,1fr)}
+  .news{position:static;max-height:none}
+  .feed{overflow:visible}
+}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <h1>美股看板</h1>
+  <span class="status" id="status"><i></i><span id="statusText">—</span></span>
+  <span class="clock num" id="clock"></span>
+  <span class="grow"></span>
+  <span class="err" id="err" hidden></span>
+  <span class="clock" id="updated">加载中…</span>
+  <button class="tool" id="colorBtn" title="切换涨跌颜色">绿涨红跌</button>
+</div></header>
+
+<main>
+  <div class="col">
+    <section><h2>贪婪恐惧指数 <small>CNN Fear &amp; Greed · 0 极度恐惧 → 100 极度贪婪</small></h2>
+      <div class="panel fg" id="fg"><p class="clock" style="margin:0;grid-column:1/-1">加载中…</p></div>
+    </section>
+    <section><h2>大盘指数 <small>现价在均线上方标 ▲（偏强），下方标 ▼（偏弱）</small></h2><div class="tiles tech" id="indices"></div></section>
+    <section><h2>黄金 · 白银 · 原油 · 美元</h2><div class="tiles tech" id="commod"></div></section>
+    <section><h2>美国利率与预期 <small>美债收益率，单位 %</small></h2>
+      <div class="tiles" id="yields"></div>
+      <div class="panel rates" id="rates"><p class="sub">加载中…</p></div>
+    </section>
+    <section><h2>板块涨跌 <small>按今日涨跌幅排序，以行业 ETF 代表</small></h2><div class="panel sectors" id="sectors"></div></section>
+    <section><h2>热门股 <small>点击个股看详情与个股新闻</small></h2><div class="groups" id="groups"></div></section>
+    <section><h2>议员交易披露 <small>美国国会议员及家属的股票买卖，按披露日期从新到旧</small></h2>
+      <div class="panel">
+        <div class="ct-tools">
+          <div class="seg" id="ctSide">
+            <button data-side="" aria-pressed="true">全部</button>
+            <button data-side="buy" aria-pressed="false">买入</button>
+            <button data-side="sell" aria-pressed="false">卖出</button>
+          </div>
+          <label><input type="checkbox" id="ctBig">只看 5 万美元以上</label>
+          <label><input type="checkbox" id="ctMine">只看看板里的股票</label>
+          <span class="src" id="ctSrc"></span>
+        </div>
+        <div class="ct-scroll"><table class="ct">
+          <thead><tr><th>披露日</th><th>议员</th><th>操作</th><th>股票</th><th>金额区间</th><th>交易日</th></tr></thead>
+          <tbody id="ctBody"><tr><td colspan="6" class="empty">加载中…</td></tr></tbody>
+        </table></div>
+        <button class="ct-more" id="ctMore" hidden>显示更多</button>
+      </div>
+      <p class="clock" style="margin:6px 2px 0">法律要求议员在交易后 45 天内披露，所以这里看到的都是已经发生一段时间的交易，金额也只有区间。超过 45 天才披露的标为“迟报”。点击披露日可看官方申报文件。</p>
+    </section>
+  </div>
+  <section class="panel news" aria-label="快讯">
+    <div class="tabs" role="tablist" id="tabs">
+      <button role="tab" data-ch="us-stock-channel" aria-selected="true">美股</button>
+      <button role="tab" data-ch="global-channel" aria-selected="false">全球要闻</button>
+      <button role="tab" data-ch="commodity-channel" aria-selected="false">商品</button>
+      <label><input type="checkbox" id="onlyHot">只看重要</label>
+    </div>
+    <div class="feed" id="feed"><div class="empty">加载中…</div></div>
+  </section>
+</main>
+<footer>行情：腾讯财经、东方财富（美股约实时，部分品种有延迟）；贪婪恐惧指数：CNN；快讯：华尔街见闻；议员交易：<a href="https://www.capitolstockwatch.com" target="_blank" rel="noopener" style="text-decoration:underline">CapitolStockWatch</a> 开放数据（CC BY 4.0，整理自参众两院官方申报）。仅供参考，不构成投资建议。</footer>
+
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id);
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
+
+/* ---------- 配置：想增删股票，改这里 ---------- */
+const INDICES=[
+  ["us.INX","标普500","美国500家大公司，最能代表大盘"],
+  ["us.IXIC","纳斯达克","科技股为主"],
+  ["us.NDX","纳指100","纳斯达克最大的100家，QQQ跟踪它"],
+  ["us.DJI","道琼斯","30家老牌蓝筹"],
+  ["usIWM","罗素2000 ETF","小盘股，反映市场风险偏好"],
+  ["us.HXC","中国金龙","在美上市的中概股"],
+  ["hf_ES","标普500期货","几乎全天交易，可预判开盘方向"],
+];
+const COMMOD=[
+  ["hf_GC","黄金（纽约）","美元/盎司 · 避险情绪、实际利率下降时走强"],
+  ["hf_SI","白银（纽约）","美元/盎司 · 跟随黄金，波动更大"],
+  ["hf_CL","WTI 原油","美元/桶 · 美国油价基准，影响通胀"],
+  ["hf_OIL","布伦特原油","美元/桶 · 国际油价基准"],
+];
+const YIELDS=[
+  ["US3M","3个月","贴近美联储当前政策利率"],
+  ["US2Y","2年期","反映市场对未来两年利率的预期"],
+  ["US10Y","10年期","全球资产定价之锚，上升压制科技股估值"],
+  ["US30Y","30年期","长期利率，影响房贷"],
+];
+const SECTORS=[["usXLK","科技"],["usSMH","半导体"],["usXLC","通信"],["usXLY","可选消费"],["usXLP","必需消费"],["usXLF","金融"],["usXLV","医疗"],["usXLE","能源"],["usXLI","工业"],["usXLB","材料"],["usXLU","公用事业"],["usXLRE","房地产"]];
+const GROUPS=[
+  ["科技七巨头",["AAPL","MSFT","NVDA","GOOGL","AMZN","META","TSLA"]],
+  ["半导体 · AI",["AMD","AVGO","TSM","MU","INTC","ARM","PLTR","ORCL"]],
+  ["中概股",["BABA","PDD","JD","BIDU","NIO","XPEV","LI","BILI"]],
+  ["金融",["JPM","BAC","GS","BRK.B","V"]],
+  ["消费 · 医疗 · 传媒",["LLY","UNH","COST","WMT","NFLX","DIS"]],
+  ["加密 · 高波动",["COIN","MSTR","HOOD"]],
+  ["常用 ETF",["SPY","QQQ","KWEB"]],
+];
+const CODES=[...INDICES.map(x=>x[0]),...COMMOD.map(x=>x[0]),...SECTORS.map(x=>x[0]),...GROUPS.flatMap(g=>g[1].map(t=>"us"+t))];
+
+/* ---------- 工具 ---------- */
+const fmt=(v,d=2)=>isFinite(v)?v.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d}):"—";
+const sign=v=>v>0?"+":"";
+const cls=v=>v>0?"up":v<0?"down":"flat";
+const cap=y=>!isFinite(y)||!y?"":y>=1e4?(y/1e4).toFixed(2)+"万亿":Math.round(y).toLocaleString("en-US")+"亿";
+const last={};
+function setNum(node,text,key){
+  if(node.textContent!==text){node.textContent=text;if(last[key]!==undefined){node.classList.remove("flash");void node.offsetWidth;node.classList.add("flash");}last[key]=text;}
+}
+
+/* ---------- 行情：腾讯 ---------- */
+async function loadQuotes(){
+  const r=await fetch("https://qt.gtimg.cn/q="+CODES.join(",")+"&_="+Date.now());
+  const txt=new TextDecoder("gbk").decode(await r.arrayBuffer());
+  const out={};
+  for(const m of txt.matchAll(/v_([^=]+)="([^"]*)";/g)){
+    const k=m[1],s=m[2];
+    if(k.startsWith("hf_")){const f=s.split(",");const p=+f[0],pct=+f[1];out[k]={name:f[13],price:p,pct,chg:p-p/(1+pct/100),time:f[12]+" "+f[6]};}
+    else{const f=s.split("~");out[k]={name:f[1],price:+f[3],chg:+f[31],pct:+f[32],time:f[30],cap:+f[45]};}
+  }
+  return out;
+}
+
+/* ---------- 美债收益率：东方财富（JSONP） ---------- */
+function loadYields(){
+  return new Promise((ok,fail)=>{
+    const cb="__em"+Date.now(),s=document.createElement("script");
+    const done=()=>{delete window[cb];s.remove();clearTimeout(t);};
+    const t=setTimeout(()=>{done();fail(new Error("timeout"));},12000);
+    window[cb]=d=>{done();const o={};((d&&d.data&&d.data.diff)||[]).forEach(x=>o[x.f12]={price:+x.f2,pct:+x.f3,chg:+x.f4});ok(o);};
+    s.onerror=()=>{done();fail(new Error("load"));};
+    s.src="https://push2delay.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=171.US3M,171.US2Y,171.US10Y,171.US30Y,100.UDI&fields=f2,f3,f4,f12,f14&cb="+cb+"&_="+Date.now();
+    document.head.appendChild(s);
+  });
+}
+
+/* ---------- 均线 / 52周高低 / 成交量：日K线（东方财富，中国金龙用腾讯） ---------- */
+const HIST_SRC={"us.INX":"100.SPX","us.IXIC":"100.NDX","us.NDX":"100.NDX100","us.DJI":"100.DJIA","usIWM":"107.IWM","us.HXC":"tx","hf_ES":"103.ES00Y","hf_GC":"101.GC00Y","hf_SI":"101.SI00Y","hf_CL":"102.CL00Y","hf_OIL":"112.B00Y","UDI":"100.UDI"};
+const PRICE={},STATS={};
+function jsonp(url){
+  return new Promise((ok,fail)=>{
+    const cb="__jp"+Date.now()+Math.random().toString(36).slice(2,7),s=document.createElement("script");
+    const done=()=>{delete window[cb];s.remove();clearTimeout(t);};
+    const t=setTimeout(()=>{done();fail(new Error("timeout"));},12000);
+    window[cb]=d=>{done();ok(d);};
+    s.onerror=()=>{done();fail(new Error("load"));};
+    s.src=url+"&cb="+cb;document.head.appendChild(s);
+  });
+}
+async function loadBars(key){   // -> [{d,c,h,l,v}] 由旧到新
+  const src=HIST_SRC[key];
+  if(src==="tx"){
+    const j=await (await fetch("https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get?param="+key+",day,,,260,qfq")).json();
+    const d=j.data[key];return (d.day||d.qfqday||[]).map(k=>({d:k[0],c:+k[2],h:+k[3],l:+k[4],v:+k[5]}));
+  }
+  const j=await jsonp("https://push2his.eastmoney.com/api/qt/stock/kline/get?secid="+src+"&klt=101&fqt=1&lmt=260&end=20500101&fields1=f1,f3&fields2=f51,f53,f54,f55,f56");
+  return ((j.data&&j.data.klines)||[]).map(x=>{const k=x.split(",");return {d:k[0],c:+k[1],h:+k[2],l:+k[3],v:+k[4]};});
+}
+function calcStats(b){
+  const sma=n=>b.length>=n?b.slice(-n).reduce((s,x)=>s+x.c,0)/n:NaN;
+  // 成交量只取已收盘的交易日：最后一根K线若是今天且未收盘（美东17点前），退回上一根
+  const et=new Date().toLocaleString("sv-SE",{timeZone:"America/New_York"}),live=b.length>1&&(b[b.length-1].d>et.slice(0,10)||(b[b.length-1].d===et.slice(0,10)&&+et.slice(11,13)<17));
+  const vb=live?b.slice(0,-1):b;
+  const yr=b.slice(-252),lastB=vb[vb.length-1],prev=vb.slice(-21,-1).filter(x=>x.v>0);
+  const avg=prev.length?prev.reduce((s,x)=>s+x.v,0)/prev.length:0;
+  return {s20:sma(20),s50:sma(50),s200:sma(200),hi:Math.max(...yr.map(x=>x.h)),lo:Math.min(...yr.map(x=>x.l)),vol:lastB.v,volDate:lastB.d.slice(5),volAvg:avg};
+}
+const vfmt=v=>v>=1e8?(v/1e8).toFixed(1)+"亿":v>=1e4?(v/1e4).toFixed(1)+"万":String(Math.round(v));
+function renderStats(key){
+  const S=STATS[key],p=PRICE[key],t=document.querySelector('.tile[data-k="'+CSS.escape(key)+'"]');
+  if(!S||!t||!isFinite(p))return;
+  let dl=t.querySelector(".st");
+  if(!dl){dl=el("dl","st num");t.append(dl);}
+  dl.textContent="";
+  [["SMA20",S.s20],["SMA50",S.s50],["SMA200",S.s200]].forEach(([n,v])=>{
+    const dd=el("dd",isFinite(v)?(p>=v?"up":"down"):"flat",isFinite(v)?fmt(v)+(p>=v?" ▲":" ▼"):"—");
+    if(isFinite(v))dd.title="现价比"+n+(p>=v?"高 ":"低 ")+Math.abs((p/v-1)*100).toFixed(1)+"%";
+    dl.append(el("dt",null,n),dd);
+  });
+  const hi=Math.max(S.hi,p),lo=Math.min(S.lo,p),pos=hi>lo?(p-lo)/(hi-lo)*100:50;
+  dl.append(el("dt",null,"52周高"),el("dd",null,fmt(hi)+"（"+(p>=hi?"新高":((p/hi-1)*100).toFixed(1)+"%")+"）"));
+  dl.append(el("dt",null,"52周低"),el("dd",null,fmt(lo)+"（+"+((p/lo-1)*100).toFixed(1)+"%）"));
+  const rng=el("div","rng"),bar=el("i"),mk=el("b");mk.style.left=pos+"%";bar.append(mk);bar.title="现价在52周区间的 "+pos.toFixed(0)+"% 位置";
+  rng.append(el("span","flat","低"),bar,el("span","flat","高"));dl.append(rng);
+  if(S.vol>0){
+    const dd=el("dd",null,vfmt(S.vol)+(S.volAvg?"（均量×"+(S.vol/S.volAvg).toFixed(2)+"）":""));
+    dd.title=S.volDate+" 成交量，括号内为相对前20日平均成交量的倍数";
+    dl.append(el("dt",null,"成交量 "+S.volDate),dd);
+  }
+}
+async function loadHistory(){
+  for(const key of Object.keys(HIST_SRC)){
+    try{const b=await loadBars(key);if(b.length>=20){STATS[key]=calcStats(b);renderStats(key);}}catch(e){}
+  }
+}
+
+/* ---------- 贪婪恐惧指数：CNN ---------- */
+const FG_RATE={"extreme fear":["极度恐惧","fear"],"fear":["恐惧","fear"],"neutral":["中性","neutral"],"greed":["贪婪","greed"],"extreme greed":["极度贪婪","greed"]};
+const FG_PARTS=[["market_momentum_sp500","大盘动能"],["stock_price_strength","股价强度"],["stock_price_breadth","市场广度"],["put_call_options","期权多空比"],["market_volatility_vix","波动率 VIX"],["safe_haven_demand","避险需求"],["junk_bond_demand","垃圾债需求"]];
+async function loadFG(){
+  const box=$("fg");
+  try{
+    const j=await (await fetch("https://production.dataviz.cnn.io/index/fearandgreed/graphdata")).json(),f=j.fear_and_greed;
+    if(!f||!isFinite(f.score))throw 0;
+    const [zh,c]=FG_RATE[f.rating]||[f.rating,"neutral"];
+    box.textContent="";
+    const left=el("div");left.append(el("div","score num "+c,Math.round(f.score)),el("div","rate "+c,zh));
+    const right=el("div"),g=el("div","gauge"),m=el("b");m.style.left=Math.max(0,Math.min(100,f.score))+"%";g.append(m);
+    const sc=el("div","scale");["极度恐惧","恐惧","中性","贪婪","极度贪婪"].forEach(x=>sc.append(el("span",null,x)));
+    right.append(g,sc);
+    const hist=el("div","hist");
+    [["前一交易日",f.previous_close],["一周前",f.previous_1_week],["一月前",f.previous_1_month],["一年前",f.previous_1_year]].forEach(([n,v])=>{
+      if(!isFinite(v))return;const s=el("span",null,n+" ");s.append(el("b","num",Math.round(v)));hist.append(s);
+    });
+    hist.append(el("span",null,"极度恐惧时市场常被过度抛售，极度贪婪时回调风险偏高。"));
+    const parts=el("div","parts");
+    FG_PARTS.forEach(([k,n])=>{const v=j[k];if(!v||!v.rating)return;const r=FG_RATE[v.rating]||[v.rating,"neutral"];const s=el("span",null,n+" ");s.append(el("b",r[1],r[0]));parts.append(s);});
+    box.append(left,right,hist,parts);
+  }catch(e){
+    if(!box.querySelector(".score")){box.textContent="";const p=el("p","clock","贪婪恐惧指数暂时加载不了（数据来自 CNN，部分网络环境无法访问），稍后会自动重试。");p.style.cssText="margin:0;grid-column:1/-1";box.append(p);}
+  }
+}
+
+/* ---------- 渲染 ---------- */
+function tile(box,key,name,hint,href){
+  let t=box.querySelector('[data-k="'+key+'"]');
+  if(!t){
+    t=el(href?"a":"div","panel tile");t.dataset.k=key;
+    if(href){t.href=href;t.target="_blank";t.rel="noopener";}
+    t.append(el("span","n",name),el("span","p num","—"),el("span","c num",""),el("span","h",hint));
+    box.append(t);
+  }
+  return t;
+}
+function fillTile(t,key,q,d,bp){
+  if(!q||!isFinite(q.price))return;
+  setNum(t.children[1],fmt(q.price,d),key);
+  if(HIST_SRC[key]){PRICE[key]=q.price;renderStats(key);}
+  t.children[1].className="p num "+cls(q.pct);
+  t.children[2].className="c num "+cls(q.pct);
+  t.children[2].textContent=bp?sign(q.chg)+(q.chg*100).toFixed(1)+" 基点":sign(q.chg)+fmt(q.chg,d)+"  "+sign(q.pct)+fmt(q.pct)+"%";
+}
+function renderQuotes(Q){
+  INDICES.forEach(([k,n,h])=>fillTile(tile($("indices"),k,n,h),k,Q[k],2));
+  COMMOD.forEach(([k,n,h])=>fillTile(tile($("commod"),k,n,h),k,Q[k],2));
+
+  const secs=SECTORS.map(([k,n])=>({k,n,q:Q[k]})).filter(x=>x.q&&isFinite(x.q.pct)).sort((a,b)=>b.q.pct-a.q.pct);
+  const max=Math.max(1,...secs.map(x=>Math.abs(x.q.pct)));
+  const box=$("sectors");box.textContent="";
+  secs.forEach(({n,q})=>{
+    const r=el("div","sec"),tr=el("div","track"),f=el("div","fill"),w=Math.abs(q.pct)/max*50;
+    f.style.width=w+"%";f.style.left=(q.pct>=0?50:50-w)+"%";f.style.background=q.pct>=0?"var(--up)":"var(--down)";
+    tr.append(f);r.append(el("span",null,n),tr,el("span","v num "+cls(q.pct),sign(q.pct)+fmt(q.pct)+"%"));box.append(r);
+  });
+
+  const G=$("groups");
+  GROUPS.forEach(([title,list],gi)=>{
+    let g=G.children[gi];
+    if(!g){g=el("div","panel group");const h=el("h3",null,title);h.append(el("span",null,"现价 / 涨跌幅"));g.append(h);G.append(g);}
+    list.forEach((tk,i)=>{
+      const q=Q["us"+tk];let r=g.children[i+1];
+      if(!r){
+        r=el("a","row");r.href="https://xueqiu.com/S/"+tk;r.target="_blank";r.rel="noopener";
+        const nm=el("span","nm",tk);nm.append(el("span","tk",tk));
+        r.append(nm,el("span","pr num","—"),el("span","chip num flat","—"));g.append(r);
+      }
+      if(!q||!isFinite(q.price))return;
+      r.firstChild.firstChild.textContent=q.name.replace(/-(SPDR|iShares|Invesco|KraneShares|VanEck)$/,"");
+      r.title=q.cap?"市值 "+cap(q.cap)+"美元":"";
+      setNum(r.children[1],fmt(q.price),"s"+tk);
+      r.children[2].className="chip num "+cls(q.pct);
+      r.children[2].textContent=sign(q.pct)+fmt(q.pct)+"%";
+    });
+  });
+}
+function renderYields(Y){
+  YIELDS.forEach(([k,n,h])=>fillTile(tile($("yields"),k,n+"美债",h),k,Y[k],3,true));
+  const u=Y.UDI;if(u)fillTile(tile($("commod"),"UDI","美元指数","美元对一篮子货币 · 走强通常不利黄金和新兴市场"),"UDI",u,2);
+  const a=Y.US3M,b=Y.US2Y,c=Y.US10Y,box=$("rates");
+  if(!a||!b||!c)return;
+  const sp=b.price-a.price,n=Math.round(Math.abs(sp)/0.25),curve=c.price-b.price;
+  let verdict,detail;
+  if(sp<=-0.2){verdict="市场预期：降息";detail="2年期比3个月期低 "+Math.abs(sp).toFixed(2)+" 个百分点，粗略相当于市场押注未来两年再降息约 "+n+" 次（每次 0.25%）。";}
+  else if(sp>=0.2){verdict="市场预期：加息或高利率维持更久";detail="2年期比3个月期高 "+sp.toFixed(2)+" 个百分点，粗略相当于市场押注未来两年加息约 "+n+" 次（每次 0.25%），不指望降息。";}
+  else{verdict="市场预期：利率大致不变";detail="2年期与3个月期只差 "+Math.abs(sp).toFixed(2)+" 个百分点，市场不认为短期内利率会大动。";}
+  box.textContent="";
+  const p1=el("p");p1.append(el("b",null,verdict));
+  const p2=el("p",null,detail);
+  const p3=el("p","sub","当前短端利率约 "+a.price.toFixed(2)+"%。10年期减2年期 = "+sign(curve)+curve.toFixed(2)+"（"+(curve<0?"倒挂，历史上常是衰退预警":"正常，未倒挂")+"）。以上为根据收益率的简易推算；每次议息会议的精确概率见 ");
+  const lk=el("a",null,"CME FedWatch");lk.href="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html";lk.target="_blank";lk.rel="noopener";
+  p3.append(lk,"。");box.append(p1,p2,p3);
+}
+
+/* ---------- 快讯：华尔街见闻 ---------- */
+let channel="us-stock-channel",newsItems=[];
+async function loadNews(){
+  const ch=channel;
+  try{
+    const r=await fetch("https://api-one.wallstcn.com/apiv1/content/lives?channel="+ch+"&limit=40");
+    const j=await r.json();
+    if(ch!==channel)return;
+    newsItems=(j.data&&j.data.items)||[];renderNews();
+  }catch(e){if(!newsItems.length){$("feed").textContent="";$("feed").append(el("div","empty","快讯暂时加载不了，稍后会自动重试"));}}
+}
+function renderNews(){
+  const hot=$("onlyHot").checked,box=$("feed"),today=new Date().toDateString();
+  box.textContent="";
+  const list=newsItems.filter(i=>!hot||i.score>=2);
+  if(!list.length){box.append(el("div","empty",hot?"暂无重要快讯":"暂无快讯"));return;}
+  list.forEach(i=>{
+    const a=el("a","item"+(i.score>=2?" hot":""));
+    if(/^https:\/\//.test(i.uri||"")){a.href=i.uri;a.target="_blank";a.rel="noopener";}
+    const d=new Date(i.display_time*1000),hm=d.toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit",hour12:false});
+    const head=el("div");
+    head.append(el("time",null,(d.toDateString()===today?"":(d.getMonth()+1)+"/"+d.getDate()+" ")+hm));
+    if(i.score>=2)head.append(el("span","tag","重要"));
+    if(i.title)head.append(el("b",null,i.title));
+    a.append(head);
+    const body=(i.content_text||"").trim();
+    if(body&&body!==i.title)a.append(el("p",null,body));
+    box.append(a);
+  });
+}
+$("tabs").addEventListener("click",e=>{
+  const b=e.target.closest("button[data-ch]");if(!b)return;
+  channel=b.dataset.ch;newsItems=[];
+  document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-selected",x===b));
+  $("feed").textContent="";$("feed").append(el("div","empty","加载中…"));loadNews();
+});
+$("onlyHot").addEventListener("change",renderNews);
+
+/* ---------- 议员交易：CapitolStockWatch 开放数据（CSV） ---------- */
+const CT_URLS=["https://www.capitolstockwatch.com/data/open-data/congress_trades_latest.csv","https://cdn.jsdelivr.net/gh/MichaelBMiner/capitol-stock-watch-open-data@main/congress_trades_latest.csv","https://raw.githubusercontent.com/MichaelBMiner/capitol-stock-watch-open-data/main/congress_trades_latest.csv"];
+const MINE=new Set(GROUPS.flatMap(g=>g[1]));
+let ctRows=[],ctSide="",ctShown=40;
+function parseCSV(t){
+  const rows=[];let row=[],f="",q=false;
+  for(let i=0;i<t.length;i++){
+    const c=t[i];
+    if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++;}else q=false;}else f+=c;}
+    else if(c==='"')q=true;
+    else if(c===","){row.push(f);f="";}
+    else if(c==="\n"){row.push(f);rows.push(row);row=[];f="";}
+    else if(c!=="\r")f+=c;
+  }
+  if(f||row.length){row.push(f);rows.push(row);}
+  const h=rows.shift()||[];
+  return rows.filter(r=>r.length>=h.length).map(r=>Object.fromEntries(h.map((k,i)=>[k,r[i]])));
+}
+function sideOf(r){
+  const t=r.transaction_type.toLowerCase();
+  if(t.includes("purchase"))return"buy";
+  if(t.includes("sale"))return"sell";
+  return"other";
+}
+const usd=v=>{v=+v;return !isFinite(v)||!v?"":v>=1e8?(v/1e8).toFixed(v%1e8?1:0)+"亿":v>=1e4?(v/1e4).toFixed(v%1e4>=1e3?1:0)+"万":v>=1e3?(v/1e3).toFixed(0)+"千":String(Math.round(v));};
+function amount(r){
+  const a=usd(r.amount_min_usd),b=usd(r.amount_max_usd);
+  if(/^over/i.test(r.amount_range))return a+"美元以上";
+  return a&&b&&a!==b?a+" – "+b+"美元":a?"约 "+a+"美元":r.amount_range;
+}
+async function loadCongress(){
+  let rows=null;
+  for(const u of CT_URLS){
+    try{const r=await fetch(u,{cache:"no-store"});if(!r.ok)continue;const p=parseCSV(await r.text());if(p.length&&p[0].filer_name!==undefined){rows=p;break;}}catch(e){}
+  }
+  if(!rows){if(!ctRows.length){$("ctBody").textContent="";const tr=el("tr"),td=el("td","empty","议员交易数据暂时加载不了，稍后会自动重试");td.colSpan=6;tr.append(td);$("ctBody").append(tr);}return;}
+  const today=new Date().toISOString().slice(0,10);
+  ctRows=rows.filter(r=>(r.ticker||/option/.test(r.security_type))&&!/municipal|bond/i.test(r.transaction_type)&&r.transaction_date<=today&&r.filing_date<=today)
+    .sort((a,b)=>b.filing_date.localeCompare(a.filing_date)||b.transaction_date.localeCompare(a.transaction_date));
+  $("ctSrc").textContent=ctRows.length?"最新披露 "+ctRows[0].filing_date:"";
+  renderCongress();
+}
+function renderCongress(){
+  const big=$("ctBig").checked,mine=$("ctMine").checked,body=$("ctBody");
+  const list=ctRows.filter(r=>(!ctSide||sideOf(r)===ctSide)&&(!big||+r.amount_min_usd>=50001)&&(!mine||MINE.has(r.ticker)));
+  body.textContent="";
+  if(!list.length){const tr=el("tr"),td=el("td","empty",ctRows.length?"没有符合条件的交易":"加载中…");td.colSpan=6;tr.append(td);body.append(tr);$("ctMore").hidden=true;return;}
+  const PARTY={D:"民主党",R:"共和党",I:"独立"},CH={house:"众议员",senate:"参议员"};
+  list.slice(0,ctShown).forEach(r=>{
+    const tr=el("tr"),s=sideOf(r);
+    const d=el("td","num");
+    if(/^https:\/\//.test(r.filing_url)){const a=el("a",null,r.filing_date.slice(5));a.href=r.filing_url;a.target="_blank";a.rel="noopener";a.title="查看官方申报文件";d.append(a);}else d.textContent=r.filing_date.slice(5);
+    const who=el("td","who",r.filer_name);who.append(el("small",null,[PARTY[r.party],CH[r.chamber],r.state].filter(Boolean).join(" · ")));
+    const opt=/option/.test(r.security_type);
+    const act=el("td",s==="buy"?"up":s==="sell"?"down":"flat",(s==="buy"?"买入":s==="sell"?(/full/i.test(r.transaction_type)?"清仓卖出":"卖出"):/exchange/i.test(r.transaction_type)?"换股":"交易")+(opt?(r.security_type==="call_option"?"·看涨期权":r.security_type==="put_option"?"·看跌期权":"·期权"):""));
+    const ast=el("td","ast");
+    if(r.ticker){const a=el("a","num",r.ticker);a.href="https://xueqiu.com/S/"+encodeURIComponent(r.ticker);a.target="_blank";a.rel="noopener";ast.append(a);}
+    ast.append(el("small",null,r.asset_name.replace(/\s*-\s*(Class [A-Z] )?Common Stock.*$/i,"")));
+    const dt=el("td","num",r.transaction_date.slice(5));
+    const late=r.is_late_filing==="Yes";
+    dt.append(el("small",late?"late":"",late?" 迟报"+r.disclosure_delay_days+"天":" "+r.disclosure_delay_days+"天后披露"));
+    dt.lastChild.style.cssText="display:block;font-size:11px;font-family:var(--sans)";if(!late)dt.lastChild.style.color="var(--muted)";
+    tr.append(d,who,act,ast,el("td","num",amount(r)),dt);body.append(tr);
+  });
+  $("ctMore").hidden=list.length<=ctShown;
+  $("ctMore").textContent="显示更多（还有 "+(list.length-ctShown)+" 条）";
+}
+$("ctSide").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;ctSide=b.dataset.side;ctShown=40;document.querySelectorAll("#ctSide button").forEach(x=>x.setAttribute("aria-pressed",x===b));renderCongress();});
+$("ctBig").addEventListener("change",()=>{ctShown=40;renderCongress();});
+$("ctMine").addEventListener("change",()=>{ctShown=40;renderCongress();});
+$("ctMore").addEventListener("click",()=>{ctShown+=40;renderCongress();});
+
+/* ---------- 时钟与开盘状态（美东时间） ---------- */
+function etNow(){
+  const p={};new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date()).forEach(x=>p[x.type]=x.value);
+  return {wd:p.weekday,min:+p.hour*60+ +p.minute,hm:p.hour+":"+p.minute};
+}
+function session(){
+  const {wd,min}=etNow();
+  if(wd==="Sat"||wd==="Sun")return["休市（周末）",""];
+  if(min>=570&&min<960)return["交易中","open"];
+  if(min>=240&&min<570)return["盘前交易","ext"];
+  if(min>=960&&min<1200)return["盘后交易","ext"];
+  return["休市",""];
+}
+function tick(){
+  const [t,c]=session();$("statusText").textContent=t;$("status").className="status "+c;
+  const bj=new Date().toLocaleTimeString("zh-CN",{timeZone:"Asia/Shanghai",hour:"2-digit",minute:"2-digit",hour12:false});
+  $("clock").textContent="北京 "+bj+" · 美东 "+etNow().hm;
+}
+
+/* ---------- 涨跌颜色 ---------- */
+function applyColor(cn){document.documentElement.classList.toggle("cn",cn);$("colorBtn").textContent=cn?"红涨绿跌":"绿涨红跌";}
+let cnColor=false;try{cnColor=localStorage.getItem("cnColor")==="1";}catch(e){}
+applyColor(cnColor);
+$("colorBtn").addEventListener("click",()=>{cnColor=!cnColor;applyColor(cnColor);try{localStorage.setItem("cnColor",cnColor?"1":"0");}catch(e){}});
+
+/* ---------- 刷新循环 ---------- */
+async function refreshQuotes(){
+  try{
+    const Q=await loadQuotes();renderQuotes(Q);
+    $("err").hidden=true;
+    const t=(Q["usAAPL"]||{}).time||"";
+    $("updated").textContent="已更新 "+new Date().toLocaleTimeString("zh-CN",{hour12:false})+(t?" · 美股数据截至美东 "+t.slice(5,16):"");
+  }catch(e){$("err").hidden=false;$("err").textContent="行情连接失败，自动重试中";}
+}
+async function refreshYields(){try{renderYields(await loadYields());}catch(e){}}
+let n=0;
+function loop(){
+  if(document.hidden)return;
+  n++;tick();
+  const fast=session()[1]!=="";
+  if(n%(fast?5:20)===0)refreshQuotes();
+  if(n%30===0)refreshYields();
+  if(n%60===0)loadNews();
+  if(n%1800===0)loadCongress();
+  if(n%600===0){loadHistory();loadFG();}
+}
+renderQuotes({});tick();refreshQuotes();refreshYields();loadNews();loadCongress();loadFG();loadHistory();
+setInterval(loop,1000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){refreshQuotes();refreshYields();loadNews();}});
+})();
+</script>
+</body>
+</html>
