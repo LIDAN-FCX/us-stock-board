@@ -148,6 +148,7 @@ footer{max-width:1280px;margin:0 auto;padding:0 16px 30px;color:var(--muted);fon
   <span class="grow"></span>
   <span class="err" id="err" hidden></span>
   <span class="clock" id="updated">加载中…</span>
+  <button class="tool" id="linkBtn" title="点击面板或个股时，跳转到哪个平台看详情">详情页：中国平台</button>
   <button class="tool" id="colorBtn" title="切换涨跌颜色">绿涨红跌</button>
 </div></header>
 
@@ -364,13 +365,24 @@ async function loadFG(){
 }
 
 /* ---------- 渲染 ---------- */
-const EM="https://quote.eastmoney.com/unify/r/";
-const srcLink=k=>HIST_SRC[k]==="tx"?"https://gu.qq.com/"+k:HIST_SRC[k]?EM+HIST_SRC[k]:null;
-function tile(box,key,name,hint,href){
+/* 详情页链接：中国平台（东方财富 / 腾讯 / 雪球）或美国平台（Yahoo Finance / CNBC），用户可切换 */
+const EM="https://quote.eastmoney.com/unify/r/",YF="https://finance.yahoo.com/quote/",CNBC="https://www.cnbc.com/quotes/";
+const US_LINK={"us.INX":YF+"%5EGSPC","us.IXIC":YF+"%5EIXIC","us.NDX":YF+"%5ENDX","us.DJI":YF+"%5EDJI","usIWM":YF+"IWM","us.HXC":YF+"%5EHXC","hf_ES":YF+"ES%3DF","hf_GC":YF+"GC%3DF","hf_SI":YF+"SI%3DF","hf_CL":YF+"CL%3DF","hf_OIL":YF+"BZ%3DF","UDI":YF+"DX-Y.NYB","US3M":CNBC+"US3M","US2Y":CNBC+"US2Y","US10Y":CNBC+"US10Y","US30Y":CNBC+"US30Y"};
+let linkUS=false;try{linkUS=localStorage.getItem("linkUS")==="1";}catch(e){}
+function hrefFor(lk){
+  if(lk.startsWith("s:")){const t=lk.slice(2);return linkUS?YF+encodeURIComponent(t.replace(".","-")):"https://xueqiu.com/S/"+encodeURIComponent(t);}
+  if(linkUS)return US_LINK[lk];
+  return /^US\d/.test(lk)?EM+"171."+lk:HIST_SRC[lk]==="tx"?"https://gu.qq.com/"+lk:EM+HIST_SRC[lk];
+}
+function setLink(a,lk){a.dataset.lk=lk;a.href=hrefFor(lk);a.target="_blank";a.rel="noopener";return a;}
+function applyLinks(){
+  document.querySelectorAll("[data-lk]").forEach(a=>{a.href=hrefFor(a.dataset.lk);});
+  $("linkBtn").textContent="详情页："+(linkUS?"美国平台":"中国平台");
+}
+function tile(box,key,name,hint){
   let t=box.querySelector('[data-k="'+key+'"]');
   if(!t){
-    t=el(href?"a":"div","panel tile");t.dataset.k=key;
-    if(href){t.href=href;t.target="_blank";t.rel="noopener";}
+    t=setLink(el("a","panel tile"),key);t.dataset.k=key;
     t.append(el("span","n",name),el("span","p num","—"),el("span","c num",""),el("span","h",hint));
     box.append(t);
   }
@@ -385,14 +397,14 @@ function fillTile(t,key,q,d,bp){
   t.children[2].textContent=bp?sign(q.chg)+(q.chg*100).toFixed(1)+" 基点":sign(q.chg)+fmt(q.chg,d)+"  "+sign(q.pct)+fmt(q.pct)+"%";
 }
 function renderQuotes(Q){
-  INDICES.forEach(([k,n,h])=>fillTile(tile($("indices"),k,n,h,srcLink(k)),k,Q[k],2));
-  COMMOD.forEach(([k,n,h])=>fillTile(tile($("commod"),k,n,h,srcLink(k)),k,Q[k],2));
+  INDICES.forEach(([k,n,h])=>fillTile(tile($("indices"),k,n,h),k,Q[k],2));
+  COMMOD.forEach(([k,n,h])=>fillTile(tile($("commod"),k,n,h),k,Q[k],2));
 
   const secs=SECTORS.map(([k,n])=>({k,n,q:Q[k]})).filter(x=>x.q&&isFinite(x.q.pct)).sort((a,b)=>b.q.pct-a.q.pct);
   const max=Math.max(1,...secs.map(x=>Math.abs(x.q.pct)));
   const box=$("sectors");box.textContent="";
   secs.forEach(({k,n,q})=>{
-    const r=el("a","sec");r.href="https://xueqiu.com/S/"+k.slice(2);r.target="_blank";r.rel="noopener";r.title=q.name;
+    const r=setLink(el("a","sec"),"s:"+k.slice(2));r.title=q.name;
     const tr=el("div","track"),f=el("div","fill"),w=Math.abs(q.pct)/max*50;
     f.style.width=w+"%";f.style.left=(q.pct>=0?50:50-w)+"%";f.style.background=q.pct>=0?"var(--up)":"var(--down)";
     tr.append(f);r.append(el("span",null,n),tr,el("span","v num "+cls(q.pct),sign(q.pct)+fmt(q.pct)+"%"));box.append(r);
@@ -405,7 +417,7 @@ function renderQuotes(Q){
     list.forEach((tk,i)=>{
       const q=Q["us"+tk];let r=g.children[i+1];
       if(!r){
-        r=el("a","row");r.href="https://xueqiu.com/S/"+tk;r.target="_blank";r.rel="noopener";
+        r=setLink(el("a","row"),"s:"+tk);
         const nm=el("span","nm",tk);nm.append(el("span","tk",tk));
         r.append(nm,el("span","pr num","—"),el("span","chip num flat","—"));g.append(r);
       }
@@ -419,8 +431,8 @@ function renderQuotes(Q){
   });
 }
 function renderYields(Y){
-  YIELDS.forEach(([k,n,h])=>fillTile(tile($("yields"),k,n+"美债",h,EM+"171."+k),k,Y[k],3,true));
-  const u=Y.UDI;if(u)fillTile(tile($("commod"),"UDI","美元指数","美元对一篮子货币 · 走强通常不利黄金和新兴市场",srcLink("UDI")),"UDI",u,2);
+  YIELDS.forEach(([k,n,h])=>fillTile(tile($("yields"),k,n+"美债",h),k,Y[k],3,true));
+  const u=Y.UDI;if(u)fillTile(tile($("commod"),"UDI","美元指数","美元对一篮子货币 · 走强通常不利黄金和新兴市场"),"UDI",u,2);
   const a=Y.US3M,b=Y.US2Y,c=Y.US10Y,box=$("rates");
   if(!a||!b||!c)return;
   const sp=b.price-a.price,n=Math.round(Math.abs(sp)/0.25),curve=c.price-b.price;
@@ -530,7 +542,7 @@ function renderCongress(){
     const opt=/option/.test(r.security_type);
     const act=el("td",s==="buy"?"up":s==="sell"?"down":"flat",(s==="buy"?"买入":s==="sell"?(/full/i.test(r.transaction_type)?"清仓卖出":"卖出"):/exchange/i.test(r.transaction_type)?"换股":"交易")+(opt?(r.security_type==="call_option"?"·看涨期权":r.security_type==="put_option"?"·看跌期权":"·期权"):""));
     const ast=el("td","ast");
-    if(r.ticker){const a=el("a","num",r.ticker);a.href="https://xueqiu.com/S/"+encodeURIComponent(r.ticker);a.target="_blank";a.rel="noopener";ast.append(a);}
+    if(r.ticker){const a=setLink(el("a","num",r.ticker),"s:"+r.ticker);ast.append(a);}
     ast.append(el("small",null,r.asset_name.replace(/\s*-\s*(Class [A-Z] )?Common Stock.*$/i,"")));
     const dt=el("td","num",r.transaction_date.slice(5));
     const late=r.is_late_filing==="Yes";
@@ -562,8 +574,13 @@ function session(){
 function tick(){
   const [t,c]=session();$("statusText").textContent=t;$("status").className="status "+c;
   const bj=new Date().toLocaleTimeString("zh-CN",{timeZone:"Asia/Shanghai",hour:"2-digit",minute:"2-digit",hour12:false});
-  $("clock").textContent="北京 "+bj+" · 美东 "+etNow().hm;
+  const pt=new Date().toLocaleTimeString("zh-CN",{timeZone:"America/Los_Angeles",hour:"2-digit",minute:"2-digit",hour12:false});
+  $("clock").textContent="北京 "+bj+" · 美东 "+etNow().hm+" · 美西 "+pt;
 }
+
+/* ---------- 详情页平台切换 ---------- */
+applyLinks();
+$("linkBtn").addEventListener("click",()=>{linkUS=!linkUS;applyLinks();try{localStorage.setItem("linkUS",linkUS?"1":"0");}catch(e){}});
 
 /* ---------- 涨跌颜色 ---------- */
 function applyColor(cn){document.documentElement.classList.toggle("cn",cn);$("colorBtn").textContent=cn?"红涨绿跌":"绿涨红跌";}
