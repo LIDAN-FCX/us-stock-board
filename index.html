@@ -46,10 +46,11 @@ section h2 small{font-weight:400;letter-spacing:0;font-size:12px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px}
 
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
-.tiles.tech{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
-.st{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12px}
+.tiles.tech{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.st{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);display:grid;grid-template-columns:auto minmax(0,1fr);min-width:0;gap:3px 10px;font-size:12px}
 .st dt{color:var(--muted);white-space:nowrap}
-.st dd{margin:0;text-align:right;white-space:nowrap}
+.st dd{margin:0;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st dd small{color:var(--muted);font-size:11px;margin-left:6px}
 .st .rng{grid-column:1/-1;display:grid;grid-template-columns:auto 1fr auto;gap:6px;align-items:center}
 .st .rng i{height:4px;border-radius:2px;background:var(--line);position:relative;display:block}
 .st .rng i b{position:absolute;top:-3px;width:4px;height:10px;border-radius:2px;background:var(--fg);transform:translateX(-50%)}
@@ -313,14 +314,17 @@ function renderStats(key){
     dl.append(el("dt",null,n),dd);
   });
   const hi=Math.max(S.hi,p),lo=Math.min(S.lo,p),pos=hi>lo?(p-lo)/(hi-lo)*100:50;
-  dl.append(el("dt",null,"52周高"),el("dd",null,fmt(hi)+"（"+(p>=hi?"新高":((p/hi-1)*100).toFixed(1)+"%")+"）"));
-  dl.append(el("dt",null,"52周低"),el("dd",null,fmt(lo)+"（+"+((p/lo-1)*100).toFixed(1)+"%）"));
+  const ddH=el("dd",null,fmt(hi)),ddL=el("dd",null,fmt(lo));
+  ddH.append(el("small",null,p>=hi?"新高":((p/hi-1)*100).toFixed(1)+"%"));ddH.title="现价距52周最高点的幅度";
+  ddL.append(el("small",null,"+"+((p/lo-1)*100).toFixed(1)+"%"));ddL.title="现价距52周最低点的幅度";
+  dl.append(el("dt",null,"52周高"),ddH,el("dt",null,"52周低"),ddL);
   const rng=el("div","rng"),bar=el("i"),mk=el("b");mk.style.left=pos+"%";bar.append(mk);bar.title="现价在52周区间的 "+pos.toFixed(0)+"% 位置";
   rng.append(el("span","flat","低"),bar,el("span","flat","高"));dl.append(rng);
   if(S.vol>0){
-    const dd=el("dd",null,vfmt(S.vol)+(S.volAvg?"（均量×"+(S.vol/S.volAvg).toFixed(2)+"）":""));
+    const dd=el("dd",null,vfmt(S.vol));
+    if(S.volAvg)dd.append(el("small",null,"均量×"+(S.vol/S.volAvg).toFixed(2)));
     dd.title=S.volDate+" 成交量，括号内为相对前20日平均成交量的倍数";
-    dl.append(el("dt",null,"成交量 "+S.volDate),dd);
+    dl.append(el("dt",null,"成交量"),dd);
   }
 }
 async function loadHistory(){
