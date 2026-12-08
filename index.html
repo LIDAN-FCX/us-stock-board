@@ -133,6 +133,23 @@ a.tile .n::after,.sec span:first-child::after{content:" ↗";opacity:.55;font-si
 .item p{margin:2px 0 0;color:var(--muted);font-size:13px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .item.hot p{color:var(--fg)}
 .empty{padding:24px 0;text-align:center;color:var(--muted)}
+.etfs{display:flex;flex-direction:column;gap:3px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:12px}
+.etfs .etf-h{color:var(--muted);font-size:11px}
+.etf{display:grid;grid-template-columns:3.5em 1fr 4.5em;gap:8px;cursor:pointer;border-radius:4px}
+.etf span{white-space:nowrap}
+.etf span:first-child{color:var(--muted)}
+.etf span:not(:first-child){text-align:right}
+.etf:hover span:first-child{color:var(--accent)}
+.watch-add{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);margin:0}
+.watch-add input{flex:0 1 220px;min-width:0;font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);text-transform:uppercase}
+.watch-add button{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:5px 12px}
+.watch-msg{flex-basis:100%;margin:0;font-size:12px;color:var(--red)}
+.watch-msg:empty{display:none}
+.watch-row{grid-template-columns:minmax(0,1fr) 5.5em 5em 1.6em}
+.watch-row .nm a:hover{color:var(--accent);text-decoration:underline}
+.watch-row .x{border:0;background:none;color:var(--muted);font-size:18px;line-height:1;padding:0;justify-self:end}
+.watch-row .x:hover{color:var(--red)}
+.watch-empty{margin:0;padding:14px 12px;color:var(--muted);font-size:13px}
 footer{max-width:1280px;margin:0 auto;padding:0 16px 30px;color:var(--muted);font-size:12px}
 @keyframes flash{from{background:color-mix(in srgb,var(--accent) 18%,transparent)}to{background:transparent}}
 .flash{animation:flash .8s ease-out}
@@ -153,6 +170,7 @@ footer{max-width:1280px;margin:0 auto;padding:0 16px 30px;color:var(--muted);fon
   <span class="err" id="err" hidden></span>
   <span class="clock" id="updated" data-en="Loading…">加载中…</span>
   <button class="tool" id="linkBtn" title="点击面板或个股时，跳转到哪个平台看详情" data-en-title="Which platform opens when you click a panel or stock">详情页：中国平台</button>
+  <a class="tool" href="quant.html" data-en="Stock Screener">选股量化参考</a>
   <button class="tool" id="colorBtn" title="切换涨跌颜色" data-en-title="Switch up/down colors">绿涨红跌</button>
   <button class="tool" id="langBtn" title="Switch to English">English</button>
 </div></header>
@@ -170,6 +188,16 @@ footer{max-width:1280px;margin:0 auto;padding:0 16px 30px;color:var(--muted);fon
     </section>
     <section><h2><span data-en="Sectors">板块涨跌</span> <small data-en="Sorted by today&#39;s change, via sector ETFs · click to open the ETF">按今日涨跌幅排序，以行业 ETF 代表 · 点击看该 ETF</small></h2><div class="panel sectors" id="sectors"></div></section>
     <section><h2><span data-en="Popular Stocks">热门股</span> <small data-en="Click a stock for details and news">点击个股看详情与个股新闻</small></h2><div class="groups" id="groups"></div></section>
+    <section><h2><span id="watchH">我的关注</span> <small id="watchS"></small></h2>
+      <div class="panel">
+        <form class="watch-add" id="watchForm" autocomplete="off">
+          <input id="watchIn" maxlength="10" spellcheck="false" aria-label="股票代码">
+          <button type="submit" id="watchAdd">添加</button>
+          <p class="watch-msg" id="watchMsg" role="status"></p>
+        </form>
+        <div id="watchList"></div>
+      </div>
+    </section>
     <section><h2><span data-en="Congress Trades">议员交易披露</span> <small data-en="Stock trades by members of Congress and their families, newest filings first">美国国会议员及家属的股票买卖，按披露日期从新到旧</small></h2>
       <div class="panel">
         <div class="ct-tools">
@@ -193,7 +221,7 @@ footer{max-width:1280px;margin:0 auto;padding:0 16px 30px;color:var(--muted);fon
   </div>
   <section class="panel news" aria-label="快讯" data-en-label="News">
     <div class="tabs" role="tablist" id="tabs">
-      <button role="tab" data-ch="us-stock-channel" aria-selected="true" data-en="US Stocks">美股</button>
+      <button role="tab" data-ch="us-stock-channel" aria-selected="true" data-en="Top Stories">美股</button>
       <button role="tab" data-ch="global-channel" aria-selected="false" data-en="Global">全球要闻</button>
       <button role="tab" data-ch="commodity-channel" aria-selected="false" data-en="Economy · Energy">商品</button>
       <label id="hotLbl"><input type="checkbox" id="onlyHot"><span data-en="Important only">只看重要</span></label>
@@ -218,7 +246,8 @@ if(EN){
   document.querySelectorAll("[data-en-title]").forEach(e=>{e.title=e.dataset.enTitle;});
   document.querySelectorAll("[data-en-label]").forEach(e=>{e.setAttribute("aria-label",e.dataset.enLabel);});
   $("hotLbl").hidden=true;
-  $("foot").innerHTML='Quotes: Tencent Finance, Eastmoney (US stocks near real-time, some instruments delayed); Fear &amp; Greed: CNN; news: CNBC, MarketWatch; congress trades: <a href="https://www.capitolstockwatch.com" target="_blank" rel="noopener" style="text-decoration:underline">CapitolStockWatch</a> open data (CC BY 4.0, compiled from official House and Senate filings). For reference only, not investment advice.';
+  document.querySelectorAll("#tabs button[data-ch]:not([data-ch=\"us-stock-channel\"])").forEach(b=>b.hidden=true);
+  $("foot").innerHTML='Quotes: Tencent Finance, Eastmoney (US stocks near real-time, some instruments delayed); Fear &amp; Greed: CNN; news: MarketWatch; congress trades: <a href="https://www.capitolstockwatch.com" target="_blank" rel="noopener" style="text-decoration:underline">CapitolStockWatch</a> open data (CC BY 4.0, compiled from official House and Senate filings). For reference only, not investment advice.';
 }
 $("langBtn").textContent=L("English","中文");$("langBtn").title=L("Switch to English","切换到中文");
 $("langBtn").addEventListener("click",()=>{try{localStorage.setItem("lang",EN?"zh":"en");}catch(e){}location.reload();});
@@ -255,7 +284,13 @@ const GROUPS=[
   [L("加密 · 高波动","Crypto · High Beta"),["COIN","MSTR","HOOD"]],
   [L("常用 ETF","Core ETFs"),["SPY","QQQ","KWEB"]],
 ];
-const CODES=[...INDICES.map(x=>x[0]),...COMMOD.map(x=>x[0]),...SECTORS.map(x=>x[0]),...GROUPS.flatMap(g=>g[1].map(t=>"us"+t))];
+/* 大盘指数对应的热门 ETF（显示在指数面板里） */
+const INDEX_ETF={"us.INX":["VOO","IVV"],"us.IXIC":["QQQ","QNDX"]};
+const CODES=[...INDICES.map(x=>x[0]),...COMMOD.map(x=>x[0]),...SECTORS.map(x=>x[0]),...GROUPS.flatMap(g=>g[1].map(t=>"us"+t)),...Object.values(INDEX_ETF).flat().map(t=>"us"+t)];
+/* 我的关注：用户自己增删，保存在本浏览器 */
+let watch=[];try{const w=JSON.parse(localStorage.getItem("watch")||"[]");if(Array.isArray(w))watch=w.filter(t=>/^[A-Z]{1,5}(\.[A-Z]{1,2})?$/.test(t)).slice(0,30);}catch(e){}
+let LASTQ={};
+function saveWatch(){try{localStorage.setItem("watch",JSON.stringify(watch));}catch(e){}}
 
 /* ---------- 工具 ---------- */
 const fmt=(v,d=2)=>isFinite(v)?v.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d}):"—";
@@ -269,7 +304,7 @@ function setNum(node,text,key){
 
 /* ---------- 行情：腾讯 ---------- */
 async function loadQuotes(){
-  const r=await fetch("https://qt.gtimg.cn/q="+CODES.join(",")+"&_="+Date.now());
+  const r=await fetch("https://qt.gtimg.cn/q="+[...CODES,...watch.map(t=>"us"+t)].join(",")+"&_="+Date.now());
   const txt=new TextDecoder("gbk").decode(await r.arrayBuffer());
   const out={};
   for(const m of txt.matchAll(/v_([^=]+)="([^"]*)";/g)){
@@ -416,8 +451,11 @@ function fillTile(t,key,q,d,bp){
   t.children[2].textContent=bp?sign(q.chg)+(q.chg*100).toFixed(1)+L(" 基点"," bp"):sign(q.chg)+fmt(q.chg,d)+"  "+sign(q.pct)+fmt(q.pct)+"%";
 }
 function renderQuotes(Q){
+  LASTQ=Q;
   INDICES.forEach(([k,n,h])=>fillTile(tile($("indices"),k,n,h),k,Q[k],2));
   COMMOD.forEach(([k,n,h])=>fillTile(tile($("commod"),k,n,h),k,Q[k],2));
+  renderEtfs(Q);
+  renderWatch(Q);
 
   const secs=SECTORS.map(([k,n])=>({k,n,q:Q[k]})).filter(x=>x.q&&isFinite(x.q.pct)).sort((a,b)=>b.q.pct-a.q.pct);
   const max=Math.max(1,...secs.map(x=>Math.abs(x.q.pct)));
@@ -449,6 +487,37 @@ function renderQuotes(Q){
     });
   });
 }
+function renderEtfs(Q){
+  for(const [k,list] of Object.entries(INDEX_ETF)){
+    const t=document.querySelector('.tile[data-k="'+k+'"]');if(!t)continue;
+    let box=t.querySelector(".etfs");
+    if(!box){box=el("div","etfs");t.insertBefore(box,t.querySelector(".st"));}
+    box.textContent="";
+    box.append(el("div","etf-h",L("相关 ETF（点击看详情）","Related ETFs (click for details)")));
+    list.forEach(tk=>{
+      const q=Q["us"+tk]||{},ok=isFinite(q.price);
+      const r=el("div","etf");r.title=L("查看 "+tk+" 详情","Open "+tk+" details");
+      r.append(el("span",null,tk),el("span","num",ok?fmt(q.price):"—"),el("span","num "+cls(q.pct),isFinite(q.pct)?sign(q.pct)+fmt(q.pct)+"%":""));
+      r.addEventListener("click",e=>{e.preventDefault();e.stopPropagation();window.open(hrefFor("s:"+tk),"_blank","noopener");});
+      box.append(r);
+    });
+  }
+}
+function renderWatch(Q){
+  const box=$("watchList");if(!box)return;box.textContent="";
+  if(!watch.length){box.append(el("p","watch-empty",L("还没有关注的股票。在上方输入代码即可添加，如 NVDA、BRK.B。","No tickers yet. Type a symbol above, e.g. NVDA or BRK.B.")));return;}
+  watch.forEach(tk=>{
+    const q=Q["us"+tk]||{},ok=isFinite(q.price);
+    const r=el("div","row watch-row");
+    const nm=el("span","nm");
+    const a=setLink(el("a",null,q.name?q.name.replace(/-(SPDR|iShares|Invesco|KraneShares|VanEck)$/,""):tk),"s:"+tk);
+    nm.append(a,el("span","tk",tk));
+    const x=el("button","x","×");x.type="button";x.title=L("移除","Remove");x.setAttribute("aria-label",L("移除 "+tk,"Remove "+tk));
+    x.addEventListener("click",()=>{watch=watch.filter(t=>t!==tk);saveWatch();renderWatch(LASTQ);});
+    r.append(nm,el("span","pr num",ok?fmt(q.price):"—"),el("span","chip num "+cls(q.pct),ok&&isFinite(q.pct)?sign(q.pct)+fmt(q.pct)+"%":"—"),x);
+    box.append(r);
+  });
+}
 function renderYields(Y){
   YIELDS.forEach(([k,n,h])=>fillTile(tile($("yields"),k,n+L("美债"," Treasury"),h),k,Y[k],3,true));
   const u=Y.UDI;if(u)fillTile(tile($("commod"),"UDI",L("美元指数","US Dollar Index"),L("美元对一篮子货币 · 走强通常不利黄金和新兴市场","Dollar vs a basket of currencies · strength usually hurts gold and emerging markets")),"UDI",u,2);
@@ -470,11 +539,10 @@ function renderYields(Y){
 /* ---------- 快讯：华尔街见闻 ---------- */
 let channel="us-stock-channel",newsItems=[];
 /* 英文模式：CNBC、MarketWatch 的公开 RSS（允许网页直接读取） */
-const CNBC_RSS="https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=",MW_RSS="https://feeds.content.dowjones.io/public/rss/";
+const MW_RSS="https://feeds.content.dowjones.io/public/rss/";
+/* CNBC 近期拒绝网页读取（403），英文快讯改用 MarketWatch（目前只有头条与公告两个可读源） */
 const EN_FEEDS={
-  "us-stock-channel":[["CNBC",CNBC_RSS+"15839069"],["CNBC",CNBC_RSS+"10000664"],["MarketWatch",MW_RSS+"mw_topstories"]],
-  "global-channel":[["CNBC",CNBC_RSS+"100003114"],["CNBC",CNBC_RSS+"100727362"]],
-  "commodity-channel":[["CNBC",CNBC_RSS+"19836768"],["CNBC",CNBC_RSS+"20910258"]],
+  "us-stock-channel":[["MarketWatch",MW_RSS+"mw_topstories"],["MarketWatch",MW_RSS+"mw_bulletins"]],
 };
 async function loadRSS(src,url){
   const doc=new DOMParser().parseFromString(await (await fetch(url)).text(),"text/xml");
@@ -485,7 +553,7 @@ async function loadRSS(src,url){
   })).filter(i=>i.title&&isFinite(i.display_time));
 }
 async function loadNewsEn(ch){
-  const got=await Promise.allSettled(EN_FEEDS[ch].map(([s,u])=>loadRSS(s,u)));
+  const got=await Promise.allSettled((EN_FEEDS[ch]||EN_FEEDS["us-stock-channel"]).map(([s,u])=>loadRSS(s,u)));
   const seen=new Set(),all=got.flatMap(r=>r.status==="fulfilled"?r.value:[]).filter(i=>!seen.has(i.uri)&&seen.add(i.uri));
   if(!all.length)throw new Error("empty");
   return all.sort((a,b)=>b.display_time-a.display_time).slice(0,50);
@@ -631,6 +699,21 @@ function applyColor(cn){document.documentElement.classList.toggle("cn",cn);$("co
 let cnColor=false;try{cnColor=localStorage.getItem("cnColor")==="1";}catch(e){}
 applyColor(cnColor);
 $("colorBtn").addEventListener("click",()=>{cnColor=!cnColor;applyColor(cnColor);try{localStorage.setItem("cnColor",cnColor?"1":"0");}catch(e){}});
+
+/* ---------- 我的关注 ---------- */
+$("watchH").textContent=L("我的关注","My Watchlist");
+$("watchS").textContent=L("代码保存在你的浏览器里，行情每 5 秒刷新","Saved in this browser; quotes refresh every 5 seconds");
+$("watchIn").placeholder=L("如 NVDA 或 BRK.B","e.g. NVDA or BRK.B");
+$("watchAdd").textContent=L("添加","Add");
+$("watchForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  const t=$("watchIn").value.trim().toUpperCase().replace(/\s+/g,""),msg=$("watchMsg");
+  msg.textContent="";
+  if(!/^[A-Z]{1,5}(\.[A-Z]{1,2})?$/.test(t)){msg.textContent=L("代码格式不对，请输入美股代码，如 NVDA","Invalid symbol. Enter a US ticker such as NVDA");return;}
+  if(watch.includes(t)){msg.textContent=L("已经在关注列表里了","Already on your list");return;}
+  if(watch.length>=30){msg.textContent=L("最多关注 30 只","You can follow up to 30 tickers");return;}
+  watch.push(t);saveWatch();$("watchIn").value="";renderWatch(LASTQ);refreshQuotes();
+});
 
 /* ---------- 刷新循环 ---------- */
 async function refreshQuotes(){
